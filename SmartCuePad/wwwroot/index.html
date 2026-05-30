@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Cue Pad — Автоматический анализ треков и расстановка cue-точек</title>
+  <meta name="description" content="Автоматически расставляет cue-точки (Intro, Drop, Breakdown) на основе спектрального анализа и выгружает в формате Rekordbox XML." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/style.css" />
+  <link rel="stylesheet" href="/css/auth.css" />
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+  <script type="importmap">{"imports":{"wavesurfer.js":"https://unpkg.com/wavesurfer.js@7/dist/wavesurfer.esm.js","wavesurfer-regions":"https://unpkg.com/wavesurfer.js@7/dist/plugins/regions.esm.js"}}</script>
+</head>
+<body>
+
+<!-- ─── STICKY HEADER ────────────────────────────────────────────────────── -->
+<header class="site-header">
+  <div class="header-inner">
+    <a href="/" class="header-logo">
+      <span class="logo-accent">//</span> SMART CUE PAD
+    </a>
+    <div class="header-auth" id="header-auth">
+      <!-- Rendered by auth.js -->
+    </div>
+  </div>
+</header>
+
+<!-- ─── MAIN ─────────────────────────────────────────────────────────────── -->
+<main class="main">
+
+  <!-- ─── HERO ─────────────────────────────────────────────────────────── -->
+  <section class="hero animate-fade-in" id="hero-section">
+    <h1 class="hero-title">Профессиональный анализатор структуры треков</h1>
+    <p class="hero-desc">
+      Автоматически расставляет cue-точки (Intro, Drop, Breakdown) на основе спектрального анализа и выгружает в формате Rekordbox XML.
+    </p>
+  </section>
+
+  <!-- UPLOAD ─────────────────────────────────────────────────────────── -->
+  <section id="upload-section" class="animate-slide-up">
+    <div id="upload-zone" class="upload-zone" role="button" tabindex="0"
+         aria-label="Перетащите аудиофайл сюда или нажмите для выбора">
+      <div class="upload-icon">
+        <i data-lucide="upload-cloud"></i>
+      </div>
+      <h2 class="upload-title">Перетащите трек сюда</h2>
+      <p class="upload-hint">или <span class="link">выберите файл на диске</span> — MP3 · WAV · M4A · AAC · макс. 100 МБ</p>
+    </div>
+    <input type="file" id="file-input"
+           accept=".mp3,.wav,.m4a,.aac,audio/mpeg,audio/wav,audio/x-m4a,audio/aac"
+           style="display:none" />
+
+    <!-- Progress -->
+    <div class="progress-card animate-slide-up" id="progress-card" style="display:none">
+      <div class="progress-row">
+        <span id="progress-text" class="progress-label">Загрузка…</span>
+        <span id="progress-pct" class="progress-pct">0%</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" id="progress-fill"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ANALYZER ───────────────────────────────────────────────────────── -->
+  <section id="analyzer-section" class="animate-fade-in" style="display:none">
+
+    <!-- Track info strip -->
+    <div class="info-strip card" id="info-strip">
+      <div class="info-title-wrap">
+        <i data-lucide="music" class="info-icon"></i>
+        <div>
+          <div class="info-title" id="track-title">—</div>
+          <div class="info-sub"  id="track-sub">—</div>
+        </div>
+      </div>
+      <div class="info-pills">
+        <div class="pill pill-accent" id="bpm-pill">
+          <i data-lucide="activity"></i>
+          <span>BPM <strong id="bpm-val">—</strong></span>
+        </div>
+        <div class="pill" id="dur-pill">
+          <i data-lucide="clock"></i>
+          <span id="dur-val">—</span>
+        </div>
+        <div class="pill" id="cues-pill">
+          <i data-lucide="flag"></i>
+          <span><strong id="cues-count">0</strong> точек</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Waveform card -->
+    <div class="card waveform-card">
+      <div class="waveform-bar">
+        <span class="section-label">
+          <i data-lucide="radio"></i> Волновая форма
+        </span>
+        <div class="zoom-row">
+          <button class="icon-btn" id="zoom-out-btn" title="Уменьшить масштаб" aria-label="Уменьшить масштаб">
+            <i data-lucide="zoom-out"></i>
+          </button>
+          <span class="zoom-label" id="zoom-label">1×</span>
+          <button class="icon-btn" id="zoom-in-btn" title="Увеличить масштаб" aria-label="Увеличить масштаб">
+            <i data-lucide="zoom-in"></i>
+          </button>
+          <button class="icon-btn icon-btn-sm" id="zoom-reset-btn" title="Сбросить масштаб" aria-label="Сбросить масштаб">
+            <i data-lucide="refresh-cw"></i>
+          </button>
+        </div>
+      </div>
+      <div id="waveform"></div>
+      <div class="ws-scrollbar" id="ws-scrollbar">
+        <div class="ws-scrollbar-thumb" id="ws-scrollbar-thumb"></div>
+      </div>
+      <div class="time-row">
+        <span id="time-current">0:00.000</span>
+        <span id="time-total">0:00.000</span>
+      </div>
+    </div>
+
+    <!-- Controls grid -->
+    <div class="controls-grid">
+      <!-- Playback Card -->
+      <div class="card control-module">
+        <button class="play-btn" id="play-btn" disabled aria-label="Воспроизвести" aria-pressed="false">
+          <i data-lucide="play" id="play-icon"></i>
+        </button>
+        <button class="icon-btn icon-btn-lg" id="stop-btn" disabled aria-label="Стоп">
+          <i data-lucide="square"></i>
+        </button>
+        <div class="time-chip" id="current-time" aria-live="off">0:00.000</div>
+      </div>
+
+      <!-- Volume Card -->
+      <div class="card control-module">
+        <button class="icon-btn" id="mute-btn" title="Вкл / Выкл звук" aria-label="Звук">
+          <i data-lucide="volume-2" id="vol-icon"></i>
+        </button>
+        <input type="range" class="volume-slider" id="volume-slider" min="0" max="1" step="0.01" value="1" aria-label="Громкость" title="Громкость" />
+        <span class="vol-pct" id="vol-pct">100%</span>
+      </div>
+
+      <!-- Add Cue Card -->
+      <div class="card control-module control-module-cue" style="overflow: visible; z-index: 10;">
+        <div class="custom-select" id="cue-dropdown" tabindex="0">
+          <div class="custom-select-trigger" id="cue-dropdown-trigger">
+            <span class="cue-dot" style="background: var(--pink)"></span>
+            <span id="cue-dropdown-label">Дроп</span>
+            <i data-lucide="chevron-down" class="dropdown-chevron"></i>
+          </div>
+          <div class="custom-select-options" id="cue-dropdown-options">
+            <div class="custom-option" data-value="Intro"><span class="cue-dot" style="background: var(--purple)"></span>Интро</div>
+            <div class="custom-option selected" data-value="Drop"><span class="cue-dot" style="background: var(--pink)"></span>Дроп</div>
+            <div class="custom-option" data-value="Breakdown"><span class="cue-dot" style="background: var(--blue)"></span>Брейкдаун</div>
+            <div class="custom-option" data-value="Outro"><span class="cue-dot" style="background: var(--green)"></span>Аутро</div>
+            <div class="custom-option" data-value="Hot Cue"><span class="cue-dot" style="background: var(--amber)"></span>Hot Cue</div>
+          </div>
+        </div>
+        <button class="btn btn-add" id="add-cue-btn" disabled aria-label="Добавить cue-точку в текущей позиции">
+          <i data-lucide="plus-circle"></i>
+          Добавить
+        </button>
+      </div>
+
+      <!-- Actions Card -->
+      <div class="card control-module control-module-actions">
+        <button class="btn btn-ghost" id="new-track-btn" aria-label="Загрузить другой трек">
+          <i data-lucide="folder-open"></i>
+          Новый трек
+        </button>
+        <button class="btn btn-danger" id="clear-cues-btn" disabled aria-label="Очистить все точки">
+          <i data-lucide="trash-2"></i>
+          Очистить
+        </button>
+        <button class="btn btn-export" id="export-btn" disabled aria-label="Экспортировать в Rekordbox XML">
+          <i data-lucide="download"></i>
+          Экспорт XML
+        </button>
+        <button class="btn btn-primary" id="save-history-btn" disabled aria-label="Сохранить в историю" style="display:none">
+          <i data-lucide="save"></i>
+          Сохранить в историю
+        </button>
+      </div>
+    </div>
+
+    <!-- Cue Points panel -->
+    <div class="card cue-panel">
+      <div class="cue-panel-header">
+        <span class="section-label"><i data-lucide="flag"></i> Cue-точки</span>
+        <div class="legend">
+          <span class="leg-item"><span class="leg-dot" style="background:#BF5AF2"></span>Интро</span>
+          <span class="leg-item"><span class="leg-dot" style="background:#FF006E"></span>Дроп</span>
+          <span class="leg-item"><span class="leg-dot" style="background:#4D8EFF"></span>Брейкдаун</span>
+          <span class="leg-item"><span class="leg-dot" style="background:#00FF87"></span>Аутро</span>
+          <span class="leg-item"><span class="leg-dot" style="background:#FFB800"></span>Hot Cue</span>
+        </div>
+        <span class="badge" id="cue-badge">0 шт.</span>
+      </div>
+      <div class="cue-hint"><i data-lucide="move-horizontal"></i> Перетаскивайте маркеры на волновой форме для точной настройки</div>
+      <div class="cue-list" id="cue-list" role="list">
+        <div class="cue-empty" id="cue-empty">
+          <i data-lucide="inbox"></i>
+          <span>Загрузите трек, чтобы увидеть cue-точки</span>
+        </div>
+      </div>
+    </div>
+
+  </section>
+</main>
+
+<!-- Toasts -->
+<div class="toast-stack" id="toast-stack" aria-live="assertive"></div>
+
+<!-- Confirm Modal -->
+<div class="modal-overlay" id="confirm-modal" aria-hidden="true">
+  <div class="modal card">
+    <div class="modal-icon"><i data-lucide="alert-triangle"></i></div>
+    <h3 class="modal-title">Очистить все точки?</h3>
+    <p class="modal-desc">Вы уверены, что хотите удалить все установленные cue-точки? Это действие нельзя отменить.</p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" id="modal-cancel-btn">Отмена</button>
+      <button class="btn btn-danger" id="modal-confirm-btn"><i data-lucide="trash-2"></i> Очистить</button>
+    </div>
+  </div>
+</div>
+
+<!-- ─── LOGIN MODAL ────────────────────────────────────────────────────── -->
+<div class="modal-overlay" id="login-modal" role="dialog" aria-modal="true" aria-labelledby="login-title">
+  <div class="card auth-modal" style="position:relative">
+    <button class="auth-modal-close" id="login-modal-close" aria-label="Закрыть">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+    <div class="auth-modal-eyebrow"><span class="accent">//</span> SMART CUE PAD</div>
+    <h2 class="auth-modal-title" id="login-title">Вход в аккаунт</h2>
+    <p class="auth-modal-sub">Введите логин и пароль для доступа к истории анализа</p>
+
+    <div id="login-error" class="auth-error" role="alert"></div>
+
+    <form id="login-form" novalidate>
+      <div class="auth-form-group">
+        <label class="auth-label" for="login-login">Логин</label>
+        <input id="login-login" class="auth-input" type="text"
+               placeholder="username" autocomplete="username" required />
+      </div>
+      <div class="auth-form-group">
+        <label class="auth-label" for="login-pass">Пароль</label>
+        <input id="login-pass" class="auth-input" type="password"
+               placeholder="••••••••" autocomplete="current-password" required />
+      </div>
+      <button id="login-submit-btn" class="btn-auth-submit" type="submit">Войти</button>
+    </form>
+    <p class="auth-switch">
+      Нет аккаунта?
+      <span class="auth-switch-link" id="switch-to-register">Зарегистрироваться</span>
+    </p>
+  </div>
+</div>
+
+<!-- ─── REGISTER MODAL ─────────────────────────────────────────────────── -->
+<div class="modal-overlay" id="register-modal" role="dialog" aria-modal="true" aria-labelledby="register-title">
+  <div class="card auth-modal" style="position:relative">
+    <button class="auth-modal-close" id="register-modal-close" aria-label="Закрыть">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+    <div class="auth-modal-eyebrow"><span class="accent">//</span> SMART CUE PAD</div>
+    <h2 class="auth-modal-title" id="register-title">Создать аккаунт</h2>
+    <p class="auth-modal-sub">Зарегистрируйтесь, чтобы сохранять историю анализа треков</p>
+
+    <div id="register-error" class="auth-error" role="alert"></div>
+
+    <form id="register-form" novalidate>
+      <div class="auth-form-group">
+        <label class="auth-label" for="reg-login">Логин *</label>
+        <input id="reg-login" class="auth-input" type="text"
+               placeholder="username" autocomplete="username" required />
+      </div>
+      <div class="auth-form-group">
+        <label class="auth-label" for="reg-name">Имя</label>
+        <input id="reg-name" class="auth-input" type="text" placeholder="Иван Иванов" autocomplete="name" />
+      </div>
+      <div class="auth-form-group">
+        <label class="auth-label" for="reg-email">Email</label>
+        <input id="reg-email" class="auth-input" type="email" placeholder="user@example.com" autocomplete="email" />
+      </div>
+      <div class="auth-form-group">
+        <label class="auth-label" for="reg-pass">Пароль * <span style="color:var(--t3)">(мин. 6 символов)</span></label>
+        <input id="reg-pass" class="auth-input" type="password"
+               placeholder="••••••••" autocomplete="new-password" required />
+      </div>
+      <button id="register-submit-btn" class="btn-auth-submit" type="submit">Создать аккаунт</button>
+    </form>
+    <p class="auth-switch">
+      Уже есть аккаунт?
+      <span class="auth-switch-link" id="switch-to-login">Войти</span>
+    </p>
+  </div>
+</div>
+
+<script src="/js/auth.js"></script>
+<script type="module" src="/js/app.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', () => lucide.createIcons());
+</script>
+</body>
+</html>
